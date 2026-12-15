@@ -65,6 +65,7 @@ class SurvivalRecord(Base):
     living = Column(Integer, nullable=False)
     unhealthy = Column(Integer, nullable=False)
     dead = Column(Integer, nullable=False)
+    replacements = Column(Integer, nullable=False, default=0)
     survival_rate = Column(Float, nullable=False)
     monitored_on = Column(Date, nullable=False)
     remarks = Column(Text, default="")
@@ -261,3 +262,15 @@ class LoginActivity(Base):
     event_type = Column(String(20), default="login", nullable=False)
     device_browser = Column(String(255), nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False, index=True)
+
+class Expense(Base):
+    __tablename__ = "expenses"
+    id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    land_id = Column(Integer, ForeignKey("lands.id", ondelete="SET NULL"), nullable=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
+    category = Column(String(100), nullable=False)
+    description = Column(Text, default="")
+    amount = Column(Float, nullable=False)
+    expense_date = Column(Date, nullable=False)
+    created_at = Column(DateTime, default=utc_now, nullable=False)

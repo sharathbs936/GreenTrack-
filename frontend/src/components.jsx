@@ -1,5 +1,5 @@
 import { Link, NavLink } from 'react-router-dom'
-import { Activity, Bell, CalendarDays, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardCheck, Flower2, Leaf, LayoutDashboard, LogOut, MapPinned, Menu, Plus, ScanLine, Sprout, Trees, Users, X } from 'lucide-react'
+import { Activity, Bell, CalendarDays, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardCheck, Flower2, Leaf, LayoutDashboard, LogOut, MapPinned, Menu, Plus, ScanLine, Sprout, Trees, Users, WalletCards, X } from 'lucide-react'
 import { useState } from 'react'
 import { useAuth } from './auth'
 import { useLanguage } from './i18n'
@@ -9,6 +9,7 @@ const userNav = [
   { to: '/app/planner', icon: Sprout, label: 'planner' }, { to: '/app/survival', icon: Activity, label: 'survival' },
   { to: '/app/maintenance', icon: ClipboardCheck, label: 'maintenance' }, { to: '/app/projects', icon: CalendarDays, label: 'projects' },
   { to: '/app/analyzer', icon: ScanLine, label: 'analyzer' }, { to: '/app/reports', icon: ChartNoAxesCombined, label: 'reports' },
+  { to: '/app/expenses', icon: WalletCards, text: 'Budget & expenses' },
 ]
 const adminNav = [
   { to: '/admin', icon: LayoutDashboard, label: 'admin', end: true }, { to: '/admin/users', icon: Users, text: 'Registered users' },
@@ -17,6 +18,7 @@ const adminNav = [
   { to: '/admin/volunteers', icon: Flower2, text: 'Volunteer management' }, { to: '/admin/survival', icon: Activity, text: 'Survival reports' },
   { to: '/admin/maintenance', icon: ClipboardCheck, text: 'Maintenance records' }, { to: '/admin/observations', icon: ScanLine, text: 'Tree analyzer reports' },
   { to: '/admin/notifications', icon: Bell, text: 'Notifications' }, { to: '/admin/reports', icon: ChartNoAxesCombined, text: 'Reports' },
+  { to: '/admin/expenses', icon: WalletCards, text: 'Budget and expenses' },
   { to: '/admin/settings', icon: CircleHelp, text: 'Admin settings' },
 ]
 export function Shell({ children, admin = false }) {

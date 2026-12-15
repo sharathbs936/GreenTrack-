@@ -21,7 +21,7 @@ This repository began as a README-only project. The delivered scope is a working
 
 ## Local development
 
-1. Copy `.env.example` to `.env` and set a unique `JWT_SECRET` (at least 32 characters). Set a strong `ADMIN_PASSWORD` (at least 12 characters) and `ADMIN_EMAIL=sharathbs936@gmail.com`. Startup creates or securely configures the matching administrator account. Set `ADMIN_PASSWORD_RESET=true` only for an intentional one-time password replacement, then remove it or set it to `false`. Keep `.env` private; it is gitignored.
+1. Copy `.env.example` to `.env` and set a unique `JWT_SECRET` (at least 32 characters). Set a strong `ADMIN_PASSWORD` (at least 12 characters) and set `ADMIN_EMAIL` to the exact authorized administrator email. Startup creates or securely configures the matching administrator account. Set `ADMIN_PASSWORD_RESET=true` only for an intentional one-time password replacement, then remove it or set it to `false`. Keep `.env` private; it is gitignored.
 2. Install backend requirements: `python -m pip install -r backend/requirements.txt`.
 3. Install frontend packages: `cd frontend && npm install`.
 4. Start the API from the repository root: `cd backend && set -a && source ../.env && set +a && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload`.

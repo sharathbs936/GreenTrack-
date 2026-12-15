@@ -43,13 +43,22 @@ class SurvivalInput(BaseModel):
     living: int = Field(ge=0)
     unhealthy: int = Field(ge=0)
     dead: int = Field(ge=0)
+    replacements: int = Field(default=0, ge=0)
     monitored_on: date
     remarks: str = ""
     @model_validator(mode="after")
     def counts_valid(self):
-        if self.living + self.unhealthy + self.dead > self.total_planted:
-            raise ValueError("Living, unhealthy and dead counts cannot exceed total planted")
+        if self.living + self.unhealthy + self.dead != self.total_planted:
+            raise ValueError("Living, unhealthy and dead counts must equal total planted")
         return self
+
+class ExpenseInput(BaseModel):
+    land_id: int | None = None
+    project_id: int | None = None
+    category: str = Field(min_length=2, max_length=100)
+    description: str = ""
+    amount: float = Field(gt=0, le=100000000)
+    expense_date: date
 
 class TaskInput(BaseModel):
     land_id: int

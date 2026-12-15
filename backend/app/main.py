@@ -11,10 +11,10 @@ from sqlalchemy import func, inspect, or_, text
 from . import models, schemas
 from .auth import admin_user, current_user
 from .database import Base, SessionLocal, engine, get_db
-from .models import AdminActivity, DiseaseAnalysis, Event, Land, LoginActivity, MaintenanceTask, Notification, Plant, PlantImage, PlantLocation, PlantObservation, PlantationPlan, Project, ProjectRegistration, SurvivalRecord, User, UserActivity, UserReport, Volunteer
+from .models import AdminActivity, DiseaseAnalysis, Event, Expense, Land, LoginActivity, MaintenanceTask, Notification, Plant, PlantImage, PlantLocation, PlantObservation, PlantationPlan, Project, ProjectRegistration, SurvivalRecord, User, UserActivity, UserReport, Volunteer
 from .plant_analyzer import analyze_plant_image
 from .recommendations import build_plan
-from .schemas import EventInput, LandInput, LoginInput, ObservationInput, PlanInput, PlanPreviewInput, ProjectInput, RegisterInput, SurvivalInput, TaskInput, VolunteerInput
+from .schemas import EventInput, ExpenseInput, LandInput, LoginInput, ObservationInput, PlanInput, PlanPreviewInput, ProjectInput, RegisterInput, SurvivalInput, TaskInput, VolunteerInput
 from .security import create_access_token, hash_password, verify_password
 
 Base.metadata.create_all(bind=engine)
@@ -67,6 +67,18 @@ def migrate_login_activity_columns():
 
 
 migrate_login_activity_columns()
+
+
+def migrate_survival_replacements():
+    if "survival_records" not in inspect(engine).get_table_names():
+        return
+    existing = {column["name"] for column in inspect(engine).get_columns("survival_records")}
+    if "replacements" not in existing:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE survival_records ADD COLUMN replacements INTEGER NOT NULL DEFAULT 0"))
+
+
+migrate_survival_replacements()
 
 
 def user_land(db: Session, land_id: int, user_id: int) -> Land:
@@ -180,11 +192,14 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(current_user))
     rate = round(living / total * 100, 1) if total else 0
     tasks = db.query(MaintenanceTask).join(Land).filter(Land.owner_id == user.id, MaintenanceTask.status == "pending").all()
     upcoming = [task for task in tasks if task.due_date >= date.today()]
+    completed_maintenance = db.query(MaintenanceTask).join(Land).filter(
+        Land.owner_id == user.id, MaintenanceTask.status == "completed"
+    ).count()
     projects = db.query(Project).filter(Project.status == "active").count()
     history = db.query(SurvivalRecord).join(Land).filter(Land.owner_id == user.id).order_by(SurvivalRecord.monitored_on.asc()).all()
     return {"total_land_hectares": round(sum(land.area_hectares for land in lands), 2), "land_count": len(lands),
             "total_saplings": total, "living_saplings": living, "unhealthy_saplings": unhealthy, "dead_saplings": dead,
-            "survival_rate": rate, "upcoming_maintenance": len(upcoming), "active_projects": projects,
+            "survival_rate": rate, "upcoming_maintenance": len(upcoming), "completed_maintenance": completed_maintenance, "active_projects": projects,
             "survival_history": [{"date": item.monitored_on.isoformat(), "rate": item.survival_rate, "living": item.living, "total": item.total_planted} for item in history],
             "recent_lands": [{"id": land.id, "village": land.village, "district": land.district, "area_hectares": land.area_hectares, "condition": land.condition} for land in lands[-5:]],
             "warning": rate < 80 and total > 0}
@@ -286,6 +301,30 @@ def set_task_status(task_id: int, status: str, db: Session = Depends(get_db), us
     task.completed_on = date.today() if status == "completed" else None
     db.commit(); db.refresh(task)
     return task
+
+
+@app.get("/api/expenses")
+def list_expenses(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    return db.query(Expense).filter(Expense.owner_id == user.id).order_by(Expense.expense_date.desc()).all()
+
+
+@app.post("/api/expenses", status_code=201)
+def add_expense(payload: ExpenseInput, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    if payload.land_id:
+        user_land(db, payload.land_id, user.id)
+    if payload.project_id and not db.query(Project).filter(Project.id == payload.project_id).first():
+        raise HTTPException(404, "Project not found")
+    expense = Expense(**payload.model_dump(), owner_id=user.id)
+    db.add(expense); db.commit(); db.refresh(expense)
+    return expense
+
+
+@app.delete("/api/expenses/{expense_id}", status_code=204)
+def delete_expense(expense_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    expense = db.query(Expense).filter(Expense.id == expense_id, Expense.owner_id == user.id).first()
+    if not expense:
+        raise HTTPException(404, "Expense not found")
+    db.delete(expense); db.commit()
 
 
 @app.get("/api/projects")
@@ -434,6 +473,7 @@ def personal_report(db: Session = Depends(get_db), user: User = Depends(current_
     observations = db.query(PlantObservation).filter(PlantObservation.owner_id == user.id).all()
     tasks = db.query(MaintenanceTask).join(Land).filter(Land.owner_id == user.id).all()
     registrations = db.query(ProjectRegistration).filter(ProjectRegistration.user_id == user.id).count()
+    expenses = db.query(Expense).filter(Expense.owner_id == user.id).all()
     total = sum(record.total_planted for record in records)
     living = sum(record.living for record in records)
     unhealthy = sum(record.unhealthy for record in records)
@@ -446,6 +486,7 @@ def personal_report(db: Session = Depends(get_db), user: User = Depends(current_
             "maintenance": [row_data(task) for task in tasks],
             "disease_analyses": [row_data(row) for row in observations],
             "project_participation": registrations,
+            "expenses": [row_data(row) for row in expenses],
             "monitoring_dates": [row.monitored_on.isoformat() for row in records]}
 
 
@@ -569,6 +610,11 @@ def admin_volunteers(db: Session = Depends(get_db), admin: User = Depends(admin_
 def admin_observations(db: Session = Depends(get_db), admin: User = Depends(admin_user)):
     rows = db.query(PlantObservation).order_by(PlantObservation.observed_on.desc()).all()
     return [row_data(row) for row in rows]
+
+
+@app.get("/api/admin/expenses")
+def admin_expenses(db: Session = Depends(get_db), admin: User = Depends(admin_user)):
+    return db.query(Expense).order_by(Expense.expense_date.desc()).all()
 
 
 @app.get("/api/admin/activity")

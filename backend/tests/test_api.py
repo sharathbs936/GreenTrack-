@@ -82,9 +82,10 @@ def test_land_planner_survival_and_low_rate_notifications():
     assert plan.json()["sapling_count"] > 0
     record = client.post("/api/survival", headers=h, json={
         "land_id": land_id, "total_planted": 100, "living": 70, "unhealthy": 10, "dead": 20,
-        "monitored_on": "2026-12-15", "remarks": "Dry weather",
+        "replacements": 5, "monitored_on": "2026-12-15", "remarks": "Dry weather",
     })
     assert record.status_code == 201 and record.json()["survival_rate"] == 70
+    assert record.json()["replacements"] == 5
     notifications = client.get("/api/notifications", headers=h)
     assert len(notifications.json()) == 1
     assert "needs attention" in notifications.json()[0]["title"]
@@ -121,6 +122,28 @@ def test_maintenance_volunteer_project_join_and_ownership():
     assert done.status_code == 200 and done.json()["status"] == "completed"
     volunteer = client.post("/api/volunteers", json={"full_name":"Volunteer One","email":"vol@example.com","phone":"12345678","village":"Greenfield","district":"Mysuru","interest":"Planting","availability":"Weekends"})
     assert volunteer.status_code == 201
+
+
+def test_survival_counts_must_match_and_expenses_are_user_owned():
+    auth = register_user()
+    h = headers(auth["access_token"])
+    land = client.post("/api/lands", headers=h, json={
+        "landowner_name": "Test Grower", "village": "Greenfield", "district": "Mysuru",
+        "area_hectares": 1, "soil_type": "Loamy", "water_availability": "Reliable", "condition": "Degraded",
+    }).json()
+    invalid = client.post("/api/survival", headers=h, json={
+        "land_id": land["id"], "total_planted": 100, "living": 60, "unhealthy": 10, "dead": 20,
+        "monitored_on": "2026-12-15",
+    })
+    assert invalid.status_code == 422
+    expense = client.post("/api/expenses", headers=h, json={
+        "land_id": land["id"], "category": "Transport", "description": "Nursery pickup",
+        "amount": 1250.50, "expense_date": "2026-12-15",
+    })
+    assert expense.status_code == 201
+    listed = client.get("/api/expenses", headers=h)
+    assert listed.status_code == 200 and listed.json()[0]["amount"] == 1250.5
+    assert client.delete(f"/api/expenses/{expense.json()['id']}", headers=h).status_code == 204
 
 
 def test_admin_api_and_project_registration():
