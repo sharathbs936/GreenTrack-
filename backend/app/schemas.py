@@ -30,6 +30,12 @@ class PlanInput(BaseModel):
     land_id: int
     preferred_type: str = "Native mixed forest"
 
+class PlanPreviewInput(BaseModel):
+    area_hectares: float = Field(gt=0, le=100000)
+    soil_type: str = Field(min_length=1, max_length=80)
+    water_availability: str = Field(min_length=1, max_length=60)
+    preferred_type: str = "Native mixed forest"
+
 class SurvivalInput(BaseModel):
     land_id: int
     plan_id: int | None = None

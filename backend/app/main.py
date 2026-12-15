@@ -14,7 +14,7 @@ from .database import Base, SessionLocal, engine, get_db
 from .models import AdminActivity, DiseaseAnalysis, Event, Land, LoginActivity, MaintenanceTask, Notification, Plant, PlantImage, PlantLocation, PlantObservation, PlantationPlan, Project, ProjectRegistration, SurvivalRecord, User, UserActivity, UserReport, Volunteer
 from .plant_analyzer import analyze_plant_image
 from .recommendations import build_plan
-from .schemas import EventInput, LandInput, LoginInput, ObservationInput, PlanInput, ProjectInput, RegisterInput, SurvivalInput, TaskInput, VolunteerInput
+from .schemas import EventInput, LandInput, LoginInput, ObservationInput, PlanInput, PlanPreviewInput, ProjectInput, RegisterInput, SurvivalInput, TaskInput, VolunteerInput
 from .security import create_access_token, hash_password, verify_password
 
 Base.metadata.create_all(bind=engine)
@@ -219,6 +219,12 @@ def update_land(land_id: int, payload: LandInput, db: Session = Depends(get_db),
 def delete_land(land_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     land = user_land(db, land_id, user.id)
     db.delete(land); db.commit()
+
+
+@app.post("/api/plans/preview")
+def preview_plan(payload: PlanPreviewInput, _user: User = Depends(current_user)):
+    suggestions = build_plan(payload.area_hectares, payload.soil_type, payload.water_availability, payload.preferred_type)
+    return {**suggestions, "species": ", ".join(suggestions["species"]), "species_list": suggestions["species"]}
 
 
 @app.post("/api/plans", status_code=201)

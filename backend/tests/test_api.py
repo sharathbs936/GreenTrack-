@@ -90,6 +90,19 @@ def test_land_planner_survival_and_low_rate_notifications():
     assert "needs attention" in notifications.json()[0]["title"]
 
 
+def test_plan_preview_uses_soil_and_water_without_saving():
+    auth = register_user()
+    h = headers(auth["access_token"])
+    base = {"area_hectares": 1, "soil_type": "Red", "water_availability": "Seasonal"}
+    seasonal = client.post("/api/plans/preview", headers=h, json=base)
+    reliable = client.post("/api/plans/preview", headers=h, json={**base, "water_availability": "Reliable"})
+
+    assert seasonal.status_code == reliable.status_code == 200
+    assert "Tamarind" in seasonal.json()["species"]
+    assert seasonal.json()["water_recommendation"] != reliable.json()["water_recommendation"]
+    assert client.get("/api/plans", headers=h).json() == []
+
+
 def test_maintenance_volunteer_project_join_and_ownership():
     auth = register_user()
     h = headers(auth["access_token"])
