@@ -17,7 +17,7 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://greentrack-web-evk9.onrender.com
+        value: https://sharathbs936.github.io,https://greentrack-web-evk9.onrender.com
 
   - type: web
     name: greentrack-web
