@@ -17,7 +17,7 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://greentrack-web.onrender.com
+        value: https://greentrack-web-evk9.onrender.com
 
   - type: web
     name: greentrack-web
@@ -27,7 +27,7 @@ services:
     staticPublishPath: dist
     envVars:
       - key: VITE_API_URL
-        value: https://greentrack-api.onrender.com/api
+        value: https://greentrack-api-anqq.onrender.com/api
     routes:
       - type: rewrite
         source: /*
