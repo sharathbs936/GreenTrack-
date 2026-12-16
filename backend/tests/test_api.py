@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
-from app.database import Base, get_db
+from app.database import Base, get_db, normalize_database_url
 from app.main import app, bootstrap_admin
 from app.models import User
 from app.security import hash_password
@@ -24,6 +24,12 @@ def override_db():
 
 app.dependency_overrides[get_db] = override_db
 client = TestClient(app)
+
+
+def test_normalize_database_url_for_psycopg():
+    assert normalize_database_url("postgres://user:pass@host/db") == "postgresql+psycopg://user:pass@host/db"
+    assert normalize_database_url("postgresql://user:pass@host/db") == "postgresql+psycopg://user:pass@host/db"
+    assert normalize_database_url("sqlite:///./greentrack.db") == "sqlite:///./greentrack.db"
 
 
 def headers(token):
