@@ -6,6 +6,7 @@ import api, { messageFromError } from './api'
 import { useAuth } from './auth'
 import { useLanguage } from './i18n'
 import { Button, Card, EmptyState, Field, Notice, PageTitle, SelectField, Shell } from './components'
+import { PasswordChangeForm } from './PasswordPages'
 
 function useLoad(url, fallback = []) {
   const [data, setData] = useState(fallback); const [loading, setLoading] = useState(true); const [error, setError] = useState('')
@@ -94,11 +95,150 @@ function ProjectsPage() {
     <Card className="mt-5"><h2 className="mb-4 font-bold text-[#34483a]">Upcoming events</h2>{events.length?<div className="grid gap-3 sm:grid-cols-2">{events.map(ev=><div key={ev.id} className="flex gap-3 rounded-xl bg-[#f8faf7] p-4"><span className="rounded-xl bg-white p-2.5 text-forest-700"><CalendarDays size={18}/></span><div><h3 className="text-sm font-semibold text-[#46584b]">{ev.title}</h3><p className="mt-1 text-xs text-[#879188]">{ev.event_date} · {ev.location}</p><p className="mt-1 text-xs leading-5 text-[#859087]">{ev.description}</p></div></div>)}</div>:<p className="py-4 text-sm text-[#8b958d]">No upcoming events listed currently.</p>}</Card>
     <Card className="mt-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><h2 className="font-bold text-[#34483a]">Interested in volunteering?</h2><p className="mt-1 text-xs text-[#879188]">Share your interests and availability with the GreenTrack team.</p></div><Button variant="outline" onClick={()=>setVol(vol?null:{full_name:'',email:'',phone:'',village:'',district:'',interest:'',availability:''})}><Users size={15}/>{vol?'Close form':'Register as volunteer'}</Button></div>{vol&&<form onSubmit={volunteer} className="mt-5 grid gap-3 border-t border-[#edf0ec] pt-5 sm:grid-cols-2 lg:grid-cols-4">{[['full_name','Full name'],['email','Email'],['phone','Phone'],['village','Village'],['district','District'],['interest','Area of interest'],['availability','Availability']].map(([k,label])=><Field key={k} required label={label} type={k==='email'?'email':'text'} value={vol[k]} onChange={e=>setVol({...vol,[k]:e.target.value})}/>)}<div className="flex items-end"><Button type="submit">Submit interest</Button></div></form>}</Card></>
 }
+const analyzerSymptoms = [
+  ['wilting', 'Wilting leaves'], ['yellowing', 'Yellow leaves'], ['leaf_spots', 'Leaf spots'],
+  ['dry_soil', 'Dry soil'], ['waterlogged_soil', 'Waterlogged soil'],
+  ['pest_damage', 'Possible pest damage'], ['stem_damage', 'Stem damage'], ['no_symptoms', 'No visible symptoms'],
+]
+
 function AnalyzerPage() {
-  const {data:obs,loading,reload}=useLoad('/observations');const {data:lands}=useLoad('/lands');const blank={plant_name:'',land_id:'',observed_on:new Date().toISOString().slice(0,10),notes:'',latitude:'',longitude:'',gps_accuracy:'',village:'',district:''};const [form,setForm]=useState(blank);const [file,setFile]=useState(null);const [busy,setBusy]=useState(false);const [gps,setGps]=useState('');const n=useNotice()
-  const captureGps=()=>{if(!navigator.geolocation){setGps('GPS is not available in this browser.');return}navigator.geolocation.getCurrentPosition(pos=>{setForm(f=>({...f,latitude:String(pos.coords.latitude),longitude:String(pos.coords.longitude),gps_accuracy:String(pos.coords.accuracy)}));setGps('Location shared for this observation.')},()=>setGps('Location permission was not granted or GPS is unavailable.'),{enableHighAccuracy:true,timeout:10000,maximumAge:300000})}
-  const submit=async(e)=>{e.preventDefault();setBusy(true);n.clear();try{let image_path=null;if(file){const body=new FormData();body.append('file',file);const uploaded=await api.post('/uploads',body);image_path=uploaded.data.url}await api.post('/observations',{...form,plant_name:form.plant_name||'Unidentified plant',land_id:form.land_id?Number(form.land_id):null,image_path,latitude:form.latitude===''?null:Number(form.latitude),longitude:form.longitude===''?null:Number(form.longitude),gps_accuracy:form.gps_accuracy===''?null:Number(form.gps_accuracy)});setForm(blank);setFile(null);setGps('');await reload();n.show(file?'Observation saved; screening results are shown below when available.':'Observation saved. Add a photo to request image screening.')}catch(err){n.fail(err)}finally{setBusy(false)}}
-  return <><PageTitle eyebrow="Observation journal" title="Tree analyzer" description="Save tree observations and optionally screen a photo for likely species and visible health indicators."/><Feedback value={n.alert}/><div className="mb-5"><Notice tone="info"><strong>Screening is an estimate, not a diagnosis.</strong> When the Plant.id service is configured, results may suggest a species or possible health issue. Confirm suspected disease and care decisions with a local agricultural or forestry expert.</Notice></div><div className="grid gap-5 xl:grid-cols-[.85fr_1.15fr]"><Card><h2 className="font-bold text-[#34483a]">Save an observation</h2>  <form onSubmit={submit} className="mt-5 space-y-4"><Field label="Plant or tree name (optional)" placeholder="Enter a name or let image screening suggest one" value={form.plant_name} onChange={e=>setForm({...form,plant_name:e.target.value})}/><SelectField label="Related land (optional)" value={form.land_id} onChange={e=>setForm({...form,land_id:e.target.value})}><option value="">Not linked</option>{lands.map(l=><option key={l.id} value={l.id}>{l.village}, {l.district}</option>)}</SelectField><div className="grid gap-3 rounded-xl border border-[#edf0ec] p-3 sm:grid-cols-2"><div className="sm:col-span-2 flex items-center justify-between gap-3"><p className="text-xs font-semibold text-[#536258]">Location (shared only when you choose)</p><Button type="button" variant="outline" onClick={captureGps}><MapPin size={15}/> Use current GPS</Button></div><Field label="Latitude" type="number" step="any" value={form.latitude} onChange={e=>setForm({...form,latitude:e.target.value})}/><Field label="Longitude" type="number" step="any" value={form.longitude} onChange={e=>setForm({...form,longitude:e.target.value})}/><Field label="Village" value={form.village} onChange={e=>setForm({...form,village:e.target.value})}/>  <Field label="District" value={form.district} onChange={e=>setForm({...form,district:e.target.value})}/>{gps&&<p className="sm:col-span-2 text-[11px] text-forest-700">{gps}</p>}</div><Field required type="date" label="Observation date" value={form.observed_on} onChange={e=>setForm({...form,observed_on:e.target.value})}/><label className="block"><span className="mb-1.5 block text-xs font-semibold text-[#536258]">Plant photo (JPEG, PNG or WebP, max 5 MB)</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setFile(e.target.files?.[0]||null)} className="block w-full text-xs text-[#7f8b82] file:mr-3 file:rounded-lg file:border-0 file:bg-forest-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-forest-700"/></label><Field as="textarea" label="Observations / notes" placeholder="Add context about visible changes or site conditions." value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/><Button disabled={busy} type="submit">{busy?'Saving and screening…':'Screen photo & save'}</Button></form></Card><Card><h2 className="mb-4 font-bold text-[#34483a]">Growth observation history</h2>{loading?<p className="text-sm text-[#8b958d]">Loading observations…</p>:obs.length?<div className="space-y-3">{obs.map(o=><div key={o.id} className="flex gap-3 rounded-xl border border-[#edf0ec] p-3">{o.image_path?<img src={`${import.meta.env.VITE_API_URL?.replace(/\/api\/?$/,'')||''}${o.image_path}`} alt="Plant observation" className="h-16 w-16 rounded-lg object-cover"/>:<span className="flex h-16 w-16 items-center justify-center rounded-lg bg-forest-50 text-forest-600"><Leaf/></span>}<div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-bold text-[#46584b]">{o.identified_common_name||o.plant_name}{o.identified_scientific_name&&<span className="ml-1 font-normal italic text-[#809087]">({o.identified_scientific_name})</span>}</h3><span className="text-[10px] text-[#929c94]">{o.observed_on}</span></div><p className="mt-1 text-xs font-semibold text-forest-700">{o.analysis_status}</p>{o.possible_health_condition&&<p className="mt-1 text-xs text-amber-800">{o.possible_health_condition}</p>}{o.care_recommendation&&<p className="mt-1 text-xs leading-5 text-[#66766a]">Suggested next step: {o.care_recommendation}</p>}{typeof o.analysis_confidence==='number'&&<p className="mt-1 text-[10px] text-[#929c94]">Provider confidence: {(o.analysis_confidence*100).toFixed(0)}% · {o.analysis_provider}</p>}<p className="mt-1 text-xs leading-5 text-[#7e8981]">{o.notes||'No notes provided.'}</p></div></div>)}</div>:<EmptyState icon={Leaf} title="No observations yet" text="Add photos and field notes to build a simple growth history."/>}</Card></div></>
+  const { data: obs, loading, reload } = useLoad('/observations')
+  const { data: lands } = useLoad('/lands')
+  const blank = {
+    plant_name: '', land_id: '', observed_on: new Date().toISOString().slice(0, 10), notes: '',
+    latitude: '', longitude: '', gps_accuracy: '', village: '', district: '', symptoms: [],
+  }
+  const [form, setForm] = useState(blank)
+  const [file, setFile] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [gps, setGps] = useState('')
+  const n = useNotice()
+  const summary = useMemo(() => ({
+    total: obs.length,
+    screened: obs.filter((item) => item.analysis_provider).length,
+    flagged: obs.filter((item) => item.possible_health_condition).length,
+  }), [obs])
+
+  const captureGps = () => {
+    if (!navigator.geolocation) { setGps('GPS is not available in this browser.'); return }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setForm((current) => ({ ...current, latitude: String(pos.coords.latitude), longitude: String(pos.coords.longitude), gps_accuracy: String(pos.coords.accuracy) }))
+        setGps('Location shared for this observation.')
+      },
+      () => setGps('Location permission was not granted or GPS is unavailable.'),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 },
+    )
+  }
+
+  const toggleSymptom = (symptom) => setForm((current) => {
+    if (symptom === 'no_symptoms') return { ...current, symptoms: current.symptoms.includes(symptom) ? [] : [symptom] }
+    const symptoms = current.symptoms.filter((item) => item !== 'no_symptoms')
+    return { ...current, symptoms: symptoms.includes(symptom) ? symptoms.filter((item) => item !== symptom) : [...symptoms, symptom] }
+  })
+
+  const submit = async (event) => {
+    event.preventDefault()
+    setBusy(true)
+    n.clear()
+    try {
+      let image_path = null
+      if (file) {
+        const body = new FormData()
+        body.append('file', file)
+        const uploaded = await api.post('/uploads', body)
+        image_path = uploaded.data.url
+      }
+      const { data } = await api.post('/observations', {
+        ...form,
+        plant_name: form.plant_name || 'Unidentified plant',
+        land_id: form.land_id ? Number(form.land_id) : null,
+        image_path,
+        latitude: form.latitude === '' ? null : Number(form.latitude),
+        longitude: form.longitude === '' ? null : Number(form.longitude),
+        gps_accuracy: form.gps_accuracy === '' ? null : Number(form.gps_accuracy),
+      })
+      setForm({ ...blank })
+      setFile(null)
+      setGps('')
+      await reload()
+      n.show(data.analysis_status || 'Observation saved.')
+    } catch (error) {
+      n.fail(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <>
+    <PageTitle eyebrow="Observation journal" title="Tree analyzer" description="Screen a field symptom checklist offline, or add a photo for optional species and health screening." />
+    <Feedback value={n.alert} />
+    <div className="mb-5">
+      <Notice tone="info"><strong>Screening is guidance, not a diagnosis.</strong> The built-in checklist works without external services. Photo-based identification requires the optional Plant.id service; confirm concerns with a local forestry or agricultural expert.</Notice>
+    </div>
+    <div className="mb-5 grid gap-3 sm:grid-cols-3">
+      {[['Observations', summary.total], ['Screened', summary.screened], ['Needs review', summary.flagged]].map(([label, value]) =>
+        <Card key={label} className="p-4"><p className="text-xs text-[#879188]">{label}</p><p className="mt-1 text-2xl font-bold text-forest-800">{value}</p></Card>)}
+    </div>
+    <div className="grid gap-5 xl:grid-cols-[.85fr_1.15fr]">
+      <Card>
+        <h2 className="font-bold text-[#34483a]">Save an observation</h2>
+        <form onSubmit={submit} className="mt-5 space-y-4">
+          <Field label="Plant or tree name (optional)" placeholder="Enter a name or let image screening suggest one" value={form.plant_name} onChange={(event) => setForm({ ...form, plant_name: event.target.value })} />
+          <SelectField label="Related land (optional)" value={form.land_id} onChange={(event) => setForm({ ...form, land_id: event.target.value })}>
+            <option value="">Not linked</option>{lands.map((land) => <option key={land.id} value={land.id}>{land.village}, {land.district}</option>)}
+          </SelectField>
+          <fieldset className="rounded-xl border border-[#edf0ec] p-3">
+            <legend className="px-1 text-xs font-semibold text-[#536258]">Visible signs (built-in checklist)</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {analyzerSymptoms.map(([value, label]) => <label key={value} className="flex items-center gap-2 rounded-lg bg-[#f8faf7] px-3 py-2 text-xs text-[#536258]">
+                <input type="checkbox" checked={form.symptoms.includes(value)} onChange={() => toggleSymptom(value)} />
+                {label}
+              </label>)}
+            </div>
+          </fieldset>
+          <div className="grid gap-3 rounded-xl border border-[#edf0ec] p-3 sm:grid-cols-2">
+            <div className="sm:col-span-2 flex items-center justify-between gap-3">
+              <p className="text-xs font-semibold text-[#536258]">Location (shared only when you choose)</p>
+              <Button type="button" variant="outline" onClick={captureGps}><MapPin size={15} /> Use current GPS</Button>
+            </div>
+            <Field label="Latitude" type="number" step="any" value={form.latitude} onChange={(event) => setForm({ ...form, latitude: event.target.value })} />
+            <Field label="Longitude" type="number" step="any" value={form.longitude} onChange={(event) => setForm({ ...form, longitude: event.target.value })} />
+            <Field label="Village" value={form.village} onChange={(event) => setForm({ ...form, village: event.target.value })} />
+            <Field label="District" value={form.district} onChange={(event) => setForm({ ...form, district: event.target.value })} />
+            {gps && <p className="sm:col-span-2 text-[11px] text-forest-700">{gps}</p>}
+          </div>
+          <Field required type="date" label="Observation date" value={form.observed_on} onChange={(event) => setForm({ ...form, observed_on: event.target.value })} />
+          <label className="block"><span className="mb-1.5 block text-xs font-semibold text-[#536258]">Plant photo (JPEG, PNG or WebP, max 5 MB)</span>
+            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setFile(event.target.files?.[0] || null)} className="block w-full text-xs text-[#7f8b82] file:mr-3 file:rounded-lg file:border-0 file:bg-forest-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-forest-700" />
+          </label>
+          <Field as="textarea" label="Observations / notes" placeholder="Add context about visible changes or site conditions." value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
+          <Button disabled={busy} type="submit">{busy ? 'Screening and saving…' : 'Analyze & save observation'}</Button>
+        </form>
+      </Card>
+      <Card>
+        <h2 className="mb-4 font-bold text-[#34483a]">Growth observation history</h2>
+        {loading ? <p className="text-sm text-[#8b958d]">Loading observations…</p> : obs.length ?
+          <div className="space-y-3">{obs.map((item) => <div key={item.id} className="flex gap-3 rounded-xl border border-[#edf0ec] p-3">
+            {item.image_path ? <img src={`${import.meta.env.VITE_API_URL?.replace(/\/api\/?$/, '') || ''}${item.image_path}`} alt="Plant observation" className="h-16 w-16 rounded-lg object-cover" /> :
+              <span className="flex h-16 w-16 items-center justify-center rounded-lg bg-forest-50 text-forest-600"><Leaf /></span>}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#46584b]">{item.identified_common_name || item.plant_name}{item.identified_scientific_name && <span className="ml-1 font-normal italic text-[#809087]">({item.identified_scientific_name})</span>}</h3>
+                <span className="text-[10px] text-[#929c94]">{item.observed_on}</span>
+              </div>
+              <p className="mt-1 text-xs font-semibold text-forest-700">{item.analysis_status}</p>
+              {item.symptoms?.length > 0 && <p className="mt-1 text-[10px] text-[#77857a]">Signs: {item.symptoms.map((symptom) => analyzerSymptoms.find(([value]) => value === symptom)?.[1] || symptom).join(', ')}</p>}
+              {item.possible_health_condition && <p className="mt-1 text-xs text-amber-800">{item.possible_health_condition}</p>}
+              {item.care_recommendation && <p className="mt-1 text-xs leading-5 text-[#66766a]">Suggested next step: {item.care_recommendation}</p>}
+              {typeof item.analysis_confidence === 'number' && <p className="mt-1 text-[10px] text-[#929c94]">Provider confidence: {(item.analysis_confidence * 100).toFixed(0)}% · {item.analysis_provider}</p>}
+              {item.notes && <p className="mt-1 text-xs leading-5 text-[#7e8981]">{item.notes}</p>}
+            </div>
+          </div>)}</div> :
+          <EmptyState icon={Leaf} title="No observations yet" text="Select visible signs or add photos and field notes to build a growth history." />}
+      </Card>
+    </div>
+  </>
 }
 function downloadCsv(filename,rows) { const csv=rows.map(row=>row.map(cell=>`"${String(cell??'').replaceAll('"','""')}"`).join(',')).join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url) }
 function ExpensesPage() {
@@ -127,7 +267,8 @@ function ShieldIcon(){return <span className="rounded-lg bg-forest-50 p-2 text-f
 function AdminTable({title, url, columns, mapRow, empty='No records found'}) { const {data,loading,error}=useLoad(url); const [filter,setFilter]=useState('');const rows=useMemo(()=>data.filter(row=>JSON.stringify(row).toLowerCase().includes(filter.toLowerCase())),[data,filter]); return <><PageTitle eyebrow="Administration / records" title={title} description="Search current records. Personal password data is never displayed."/><Feedback value={error?`Error: ${error}`:''}/><Card><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold text-[#34483a]">{rows.length} records</h2><input placeholder="Search records…" value={filter} onChange={e=>setFilter(e.target.value)} className="w-full max-w-xs rounded-xl border border-[#e2e8e2] px-3 py-2 text-sm outline-none focus:border-forest-500"/></div>{loading?<p className="text-sm text-[#8b958d]">Loading records…</p>:rows.length?<div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs"><thead><tr className="text-[10px] uppercase tracking-wider text-[#929c94]">{columns.map(col=><th key={col} className="pb-3 pr-4">{col.replaceAll('_',' ')}</th>)}</tr></thead><tbody className="divide-y divide-[#eff2ee]">{rows.map((row,i)=><tr key={row.id||i} className="text-[#59695e]">{mapRow(row).map((value,j)=><td key={j} className="py-3 pr-4">{value??'—'}</td>)}</tr>)}</tbody></table></div>:<EmptyState icon={Users} title={empty} text="Records will appear once users submit or create them."/>}</Card></> }
 function AdminProjects() { const {data:projects,reload}=useLoad('/projects');const [form,setForm]=useState(null);const n=useNotice();const blank={title:'',description:'',location:'',starts_on:new Date().toISOString().slice(0,10),ends_on:''};const submit=async(e)=>{e.preventDefault();try{await api.post('/admin/projects',{...form,ends_on:form.ends_on||null});setForm(null);await reload();n.show('Project published.')}catch(err){n.fail(err)}};const remove=async(id)=>{if(!confirm('Delete this project and its registrations?'))return;try{await api.delete(`/admin/projects/${id}`);await reload();n.show('Project deleted.')}catch(err){n.fail(err)}};return <><PageTitle eyebrow="Administration" title="Projects & events" description="Publish restoration opportunities for all registered community members." action={<Button onClick={()=>setForm({...blank})}><Plus size={16}/> New project</Button>}/><Feedback value={n.alert}/>{form&&<Card className="mb-5"><h2 className="mb-4 font-bold">Create project</h2><form onSubmit={submit} className="grid gap-3 sm:grid-cols-2"><Field required label="Project title" value={form.title} onChange={e=>setForm({...form,title:e.target.value})}/><Field required label="Location" value={form.location} onChange={e=>setForm({...form,location:e.target.value})}/><Field required type="date" label="Start date" value={form.starts_on} onChange={e=>setForm({...form,starts_on:e.target.value})}/><Field type="date" label="End date" value={form.ends_on} onChange={e=>setForm({...form,ends_on:e.target.value})}/><Field required as="textarea" className="sm:col-span-2" label="Description" value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/><Button type="submit" className="w-fit">Publish project</Button></form></Card>}<Card><h2 className="mb-4 font-bold">Published projects</h2>{projects.length?<div className="divide-y divide-[#eff2ee]">{projects.map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 py-4"><span className="rounded-xl bg-forest-50 p-2.5 text-forest-700"><Trees size={18}/></span><div className="flex-1"><p className="text-sm font-bold">{p.title}</p><p className="mt-1 text-xs text-[#879188]">{p.location} · {p.starts_on} · {p.registration_count} registrations</p></div><Button variant="ghost" onClick={()=>remove(p.id)} className="text-red-600">Delete</Button></div>)}</div>:<p className="py-6 text-center text-sm text-[#8b958d]">No projects have been published.</p>}</Card><EventAdmin/></> }
 function EventAdmin() { const [open,setOpen]=useState(false);const [form,setForm]=useState({title:'',description:'',location:'',event_date:new Date().toISOString().slice(0,10),project_id:''});const {data,reload}=useLoad('/events');const n=useNotice();const save=async(e)=>{e.preventDefault();try{await api.post('/admin/events',{...form,project_id:form.project_id?Number(form.project_id):null});setOpen(false);await reload();n.show('Event announced.')}catch(err){n.fail(err)}};return <Card className="mt-5"><div className="flex items-center justify-between"><h2 className="font-bold">Events</h2><Button variant="outline" onClick={()=>setOpen(!open)}><Plus size={15}/> Create event</Button></div><Feedback value={n.alert}/>{open&&<form onSubmit={save} className="mt-4 grid gap-3 sm:grid-cols-2"><Field required label="Event title" value={form.title} onChange={e=>setForm({...form,title:e.target.value})}/><Field required label="Location" value={form.location} onChange={e=>setForm({...form,location:e.target.value})}/><Field required type="date" label="Event date" value={form.event_date} onChange={e=>setForm({...form,event_date:e.target.value})}/><Field label="Description" value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/><Button type="submit" className="w-fit">Announce event</Button></form>}<div className="mt-4 space-y-2">{data.map(ev=><p key={ev.id} className="rounded-lg bg-[#f8faf7] p-3 text-xs"><strong>{ev.title}</strong> · {ev.event_date} · {ev.location}</p>)}</div></Card> }
-export function UserApp() { return <Shell><Routes><Route index element={<Dashboard/>}/><Route path="land" element={<LandPage/>}/><Route path="planner" element={<PlannerPage/>}/><Route path="survival" element={<SurvivalPage/>}/><Route path="maintenance" element={<MaintenancePage/>}/><Route path="expenses" element={<ExpensesPage/>}/><Route path="projects" element={<ProjectsPage/>}/><Route path="analyzer" element={<AnalyzerPage/>}/><Route path="reports" element={<ReportsPage/>}/><Route path="*" element={<Dashboard/>}/></Routes></Shell> }
+export function UserApp() { return <Shell><Routes><Route index element={<Dashboard/>}/><Route path="land" element={<LandPage/>}/><Route path="planner" element={<PlannerPage/>}/><Route path="survival" element={<SurvivalPage/>}/><Route path="maintenance" element={<MaintenancePage/>}/><Route path="expenses" element={<ExpensesPage/>}/><Route path="projects" element={<ProjectsPage/>}/><Route path="analyzer" element={<AnalyzerPage/>}/><Route path="reports" element={<ReportsPage/>}/><Route path="security" element={<AccountSecurity/>}/><Route path="*" element={<Dashboard/>}/></Routes></Shell> }
 function AdminReports() { const {data,error,loading}=useLoad('/admin/reports',{}); const {data:stats}=useLoad('/admin/dashboard',{}); return <><PageTitle eyebrow="Administration / reports" title="Platform reports" description="Summary of restoration coverage, participation and maintenance progress."/><Feedback value={error?`Error: ${error}`:''}/><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[['Saplings planted',stats.total_planted],['Living saplings',stats.living_saplings],['Survival rate',`${Number(stats.survival_rate||0).toFixed(1)}%`],['Registered volunteers',data.total_volunteers]].map(([label,value])=><Card key={label}><p className="text-xs text-[#879188]">{label}</p><p className="mt-2 text-2xl font-bold text-forest-800">{loading?'—':value??0}</p></Card>)}</div><Card className="mt-5"><h2 className="mb-4 font-bold">Land restoration records</h2>{data.lands?.length?<div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr className="text-[10px] uppercase text-[#929c94]"><th className="pb-3">Village</th><th className="pb-3">District</th><th className="pb-3">Area</th></tr></thead><tbody className="divide-y divide-[#eff2ee]">{data.lands.map((land,i)=><tr key={`${land.village}-${i}`}><td className="py-3">{land.village}</td><td>{land.district}</td><td>{land.hectares} ha</td></tr>)}</tbody></table></div>:<EmptyState icon={Trees} title="No land records" text="Restoration records will appear after land is registered."/>}</Card><div className="mt-4 text-xs text-[#909b92]">Maintenance completions: {data.completed_maintenance??0} · Project registrations: {data.registrations??0} · Projects: {data.projects??0}</div></> }
-function AdminSettings() { const {user}=useAuth(); return <><PageTitle eyebrow="Administration / account" title="Admin settings" description="Review the active administrator account and access controls."/><Card className="max-w-2xl"><h2 className="font-bold text-[#34483a]">Administrator profile</h2><dl className="mt-4 divide-y divide-[#eff2ee] text-sm">{[['Name',user?.full_name],['Username',user?.username],['Email',user?.email],['Role',user?.role],['Village',user?.village],['District',user?.district]].map(([label,value])=><div key={label} className="flex justify-between gap-4 py-3"><dt className="text-[#89938b]">{label}</dt><dd className="font-semibold text-[#526258]">{value}</dd></div>)}</dl><p className="mt-4 rounded-xl bg-forest-50 p-4 text-xs leading-5 text-forest-800">Admin access is assigned only by the backend bootstrap process. Profile editing and password-reset flows are not enabled in this version.</p></Card></> }
+function AccountSecurity() { return <><PageTitle eyebrow="Your account" title="Account security" description="Update your password any time. If you have forgotten it, use the reset link on the sign-in page."/><Card className="max-w-xl"><h2 className="mb-4 font-bold text-[#34483a]">Change password</h2><PasswordChangeForm/><p className="mt-4 text-xs text-[#8b958d]">Changing your password signs out all active sessions. You’ll need to sign in again.</p></Card></> }
+function AdminSettings() { const {user}=useAuth(); return <><PageTitle eyebrow="Administration / account" title="Admin settings" description="Review the active administrator account and access controls."/><div className="grid gap-5 lg:grid-cols-2"><Card><h2 className="font-bold text-[#34483a]">Administrator profile</h2><dl className="mt-4 divide-y divide-[#eff2ee] text-sm">{[['Name',user?.full_name],['Username',user?.username],['Email',user?.email],['Role',user?.role],['Village',user?.village],['District',user?.district]].map(([label,value])=><div key={label} className="flex justify-between gap-4 py-3"><dt className="text-[#89938b]">{label}</dt><dd className="font-semibold text-[#526258]">{value}</dd></div>)}</dl><p className="mt-4 rounded-xl bg-forest-50 p-4 text-xs leading-5 text-forest-800">Admin access is assigned only by the backend bootstrap process. Reset email requires SMTP settings on the API.</p></Card><Card><h2 className="mb-4 font-bold text-[#34483a]">Change password</h2><PasswordChangeForm/><p className="mt-4 text-xs text-[#8b958d]">Changing your password signs out all active sessions.</p></Card></div></> }
 export function AdminApp() { return <Shell admin><Routes><Route index element={<AdminOverview/>}/><Route path="users" element={<AdminTable title="Registered users" url="/admin/users" columns={['full_name','username','email','phone','village','district','role','created_at']} mapRow={r=>[r.full_name,r.username,r.email,r.phone,r.village,r.district,r.role,new Date(r.created_at).toLocaleDateString()]}/>}/><Route path="logins" element={<AdminTable title="User login history" url="/admin/logins" columns={['email','role','succeeded','created_at']} mapRow={r=>[r.email,r.role,r.succeeded?'Successful':'Failed',new Date(r.created_at).toLocaleString()]}/>}/><Route path="activity" element={<AdminTable title="Admin activity" url="/admin/activity" columns={['admin_id','action','detail','created_at']} mapRow={r=>[r.admin_id,r.action,r.detail,new Date(r.created_at).toLocaleString()]}/>}/><Route path="lands" element={<AdminTable title="Registered land records" url="/admin/lands" columns={['landowner_name','village','district','area_hectares','soil_type','condition','created_at']} mapRow={r=>[r.landowner_name,r.village,r.district,`${r.area_hectares} ha`,r.soil_type,r.condition,new Date(r.created_at).toLocaleDateString()]}/>}/><Route path="plans" element={<AdminTable title="Plantation records" url="/admin/plans" columns={['land_id','preferred_type','species','sapling_count','spacing_meters','created_at']} mapRow={r=>[r.land_id,r.preferred_type,r.species,r.sapling_count,`${r.spacing_meters} m`,new Date(r.created_at).toLocaleDateString()]}/>}/><Route path="survival" element={<AdminTable title="Survival reports" url="/admin/survival" columns={['land_id','monitored_on','total_planted','living','unhealthy','dead','survival_rate']} mapRow={r=>[r.land_id,r.monitored_on,r.total_planted,r.living,r.unhealthy,r.dead,`${r.survival_rate}%`]}/>}/><Route path="maintenance" element={<AdminTable title="Maintenance records" url="/admin/maintenance" columns={['land_id','task_name','due_date','status','completed_on']} mapRow={r=>[r.land_id,r.task_name,r.due_date,r.status,r.completed_on]}/>}/><Route path="volunteers" element={<AdminTable title="Volunteer management" url="/admin/volunteers" columns={['full_name','email','phone','village','district','interest','availability','status']} mapRow={r=>[r.full_name,r.email,r.phone,r.village,r.district,r.interest,r.availability,r.status]}/>}/><Route path="projects" element={<AdminProjects/>}/><Route path="observations" element={<AdminTable title="Tree observation reports" url="/admin/observations" columns={['owner_id','plant_name','identified_common_name','possible_health_condition','analysis_status','observed_on']} mapRow={r=>[r.owner_id,r.plant_name,r.identified_common_name,r.possible_health_condition,r.analysis_status,r.observed_on]}/>}/><Route path="notifications" element={<AdminTable title="Administrator notifications" url="/notifications" columns={['title','message','read','created_at']} mapRow={r=>[r.title,r.message,r.read?'Read':'Unread',new Date(r.created_at).toLocaleString()]}/>}/><Route path="expenses" element={<AdminTable title="Budget and expenses" url="/admin/expenses" columns={['owner_id','land_id','project_id','category','description','amount','expense_date']} mapRow={r=>[r.owner_id,r.land_id,r.project_id,r.category,r.description,`₹${Number(r.amount).toLocaleString()}`,r.expense_date]}/>}/><Route path="reports" element={<AdminReports/>}/><Route path="settings" element={<AdminSettings/>}/><Route path="*" element={<AdminOverview/>}/></Routes></Shell> }

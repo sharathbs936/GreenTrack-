@@ -8,6 +8,62 @@ import httpx
 
 DEFAULT_ENDPOINT = "https://api.plant.id/v3/health_assessment"
 
+def analyze_observed_symptoms(symptoms: list[str]) -> dict | None:
+    """Provide transparent, non-diagnostic guidance from a user's field checklist."""
+    selected = set(symptoms)
+    if not selected:
+        return None
+    if selected == {"no_symptoms"}:
+        return {
+            "possible_health_condition": "No visible symptoms reported",
+            "care_recommendation": "Continue routine monitoring and record changes over time.",
+            "analysis_confidence": None,
+            "analysis_provider": "GreenTrack symptom checklist",
+            "analysis_status": "No visible symptoms reported",
+            "notification_message": None,
+        }
+
+    findings = []
+    care = []
+    if "wilting" in selected and "dry_soil" in selected:
+        findings.append("Possible water stress")
+        care.append("Check soil moisture below the surface and water slowly if the root zone is dry.")
+    if "waterlogged_soil" in selected:
+        findings.append("Possible drainage or excess-water stress")
+        care.append("Check drainage and pause extra watering until the root zone is no longer saturated.")
+    if "yellowing" in selected:
+        findings.append("Leaf yellowing reported; cause uncertain")
+        care.append("Check watering, drainage and recent weather; compare new and older leaves.")
+    if "leaf_spots" in selected:
+        findings.append("Leaf spots reported; cause uncertain")
+        care.append("Photograph the affected leaves and ask a local plant-health expert before applying treatment.")
+    if "pest_damage" in selected:
+        findings.append("Possible pest damage")
+        care.append("Inspect nearby plants and document the affected area before choosing a locally approved response.")
+    if "stem_damage" in selected:
+        findings.append("Stem damage reported")
+        care.append("Protect the damaged area from further injury and request an expert assessment if the stem is split.")
+    if "wilting" in selected and "dry_soil" not in selected and "waterlogged_soil" not in selected:
+        findings.append("Wilting reported; water conditions need checking")
+        care.append("Check soil moisture and drainage before changing the watering schedule.")
+    if "dry_soil" in selected and "wilting" not in selected:
+        findings.append("Dry soil reported")
+        care.append("Check root-zone moisture and the site's watering schedule.")
+
+    finding_text = "; ".join(dict.fromkeys(findings))
+    care_text = " ".join(dict.fromkeys(care))
+    return {
+        "possible_health_condition": finding_text,
+        "care_recommendation": care_text,
+        "analysis_confidence": None,
+        "analysis_provider": "GreenTrack symptom checklist",
+        "analysis_status": "Field checklist — monitor and verify",
+        "notification_message": (
+            f"Your tree observation flagged: {finding_text}. "
+            "This is a symptom-based screening, not a diagnosis. Seek local expert advice for treatment."
+        ),
+    }
+
 
 def analyze_plant_image(image_path: Path) -> dict | None:
     """Return verified provider findings, or None when no provider is configured/available."""

@@ -1,5 +1,5 @@
 import { Link, NavLink } from 'react-router-dom'
-import { Activity, Bell, CalendarDays, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardCheck, Flower2, Leaf, LayoutDashboard, LogOut, MapPinned, Menu, Plus, ScanLine, Sprout, Trees, Users, WalletCards, X } from 'lucide-react'
+import { Activity, Bell, CalendarDays, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardCheck, Flower2, Leaf, LayoutDashboard, LockKeyhole, LogOut, MapPinned, Menu, Plus, ScanLine, Sprout, Trees, Users, WalletCards, X } from 'lucide-react'
 import { useState } from 'react'
 import { useAuth } from './auth'
 import { useLanguage } from './i18n'
@@ -9,6 +9,7 @@ const userNav = [
   { to: '/app/planner', icon: Sprout, label: 'planner' }, { to: '/app/survival', icon: Activity, label: 'survival' },
   { to: '/app/maintenance', icon: ClipboardCheck, label: 'maintenance' }, { to: '/app/projects', icon: CalendarDays, label: 'projects' },
   { to: '/app/analyzer', icon: ScanLine, label: 'analyzer' }, { to: '/app/reports', icon: ChartNoAxesCombined, label: 'reports' },
+  { to: '/app/security', icon: LockKeyhole, text: 'Account security' },
   { to: '/app/expenses', icon: WalletCards, text: 'Budget & expenses' },
 ]
 const adminNav = [

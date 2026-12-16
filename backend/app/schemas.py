@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 class RegisterInput(BaseModel):
@@ -13,6 +14,17 @@ class RegisterInput(BaseModel):
 class LoginInput(BaseModel):
     identifier: str = Field(min_length=1, max_length=255, validation_alias=AliasChoices("identifier", "email", "username"))
     password: str
+
+class ForgotPasswordInput(BaseModel):
+    email: EmailStr
+
+class ResetPasswordInput(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    password: str = Field(min_length=12, max_length=128)
+
+class ChangePasswordInput(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=12, max_length=128)
 
 class LandInput(BaseModel):
     landowner_name: str = Field(min_length=2, max_length=120)
@@ -82,11 +94,23 @@ class ObservationInput(BaseModel):
     observed_on: date
     image_path: str | None = None
     notes: str = ""
+    symptoms: list[Literal[
+        "wilting", "yellowing", "leaf_spots", "dry_soil",
+        "waterlogged_soil", "pest_damage", "stem_damage", "no_symptoms",
+    ]] = Field(default_factory=list, max_length=8)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     gps_accuracy: float | None = Field(default=None, ge=0)
     village: str = ""
     district: str = ""
+
+    @model_validator(mode="after")
+    def symptoms_are_consistent(self):
+        if len(set(self.symptoms)) != len(self.symptoms):
+            raise ValueError("Choose each symptom only once")
+        if "no_symptoms" in self.symptoms and len(self.symptoms) != 1:
+            raise ValueError("No visible symptoms cannot be combined with other signs")
+        return self
 
 class ProjectInput(BaseModel):
     title: str

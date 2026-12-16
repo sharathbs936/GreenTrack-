@@ -1,6 +1,14 @@
+import hashlib
+import hmac
+import json
 import os
-from datetime import date, datetime, timezone
+import secrets
+import smtplib
+import ssl
+from datetime import date, datetime, timedelta, timezone
+from email.message import EmailMessage
 from pathlib import Path
+from urllib.parse import quote
 from uuid import uuid4
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile, Request, Response
 from io import BytesIO
@@ -11,11 +19,11 @@ from sqlalchemy import func, inspect, or_, text
 from . import models, schemas
 from .auth import admin_user, current_user
 from .database import Base, SessionLocal, engine, get_db
-from .models import AdminActivity, DiseaseAnalysis, Event, Expense, Land, LoginActivity, MaintenanceTask, Notification, Plant, PlantImage, PlantLocation, PlantObservation, PlantationPlan, Project, ProjectRegistration, SurvivalRecord, User, UserActivity, UserReport, Volunteer
-from .plant_analyzer import analyze_plant_image
+from .models import AdminActivity, DiseaseAnalysis, Event, Expense, Land, LoginActivity, MaintenanceTask, Notification, PasswordResetToken, Plant, PlantImage, PlantLocation, PlantObservation, PlantationPlan, Project, ProjectRegistration, SurvivalRecord, User, UserActivity, UserReport, Volunteer
+from .plant_analyzer import analyze_observed_symptoms, analyze_plant_image
 from .recommendations import build_plan
-from .schemas import EventInput, ExpenseInput, LandInput, LoginInput, ObservationInput, PlanInput, PlanPreviewInput, ProjectInput, RegisterInput, SurvivalInput, TaskInput, VolunteerInput
-from .security import create_access_token, hash_password, verify_password
+from .schemas import ChangePasswordInput, EventInput, ExpenseInput, ForgotPasswordInput, LandInput, LoginInput, ObservationInput, PlanInput, PlanPreviewInput, ProjectInput, RegisterInput, ResetPasswordInput, SurvivalInput, TaskInput, VolunteerInput
+from .security import SECRET_KEY, create_access_token, hash_password, verify_password
 
 Base.metadata.create_all(bind=engine)
 app = FastAPI(title="GreenTrack API", version="1.0.0", description="Afforestation management and monitoring API")
@@ -45,6 +53,7 @@ def migrate_plant_observation_columns():
         "village": "VARCHAR(100)",
         "district": "VARCHAR(100)",
         "project_id": "INTEGER",
+        "symptoms": "TEXT NOT NULL DEFAULT '[]'",
     }
     with engine.begin() as connection:
         for name, sql_type in columns.items():
@@ -80,6 +89,17 @@ def migrate_survival_replacements():
 
 migrate_survival_replacements()
 
+def migrate_auth_columns():
+    if "users" not in inspect(engine).get_table_names():
+        return
+    existing = {column["name"] for column in inspect(engine).get_columns("users")}
+    if "password_version" not in existing:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE users ADD COLUMN password_version INTEGER NOT NULL DEFAULT 0"))
+
+
+migrate_auth_columns()
+
 
 def user_land(db: Session, land_id: int, user_id: int) -> Land:
     land = db.query(Land).filter(Land.id == land_id, Land.owner_id == user_id).first()
@@ -98,8 +118,61 @@ def row_data(row):
     return {column.name: getattr(row, column.name) for column in row.__table__.columns}
 
 
+def observation_data(row):
+    data = row_data(row)
+    try:
+        data["symptoms"] = json.loads(row.symptoms or "[]")
+    except (TypeError, json.JSONDecodeError):
+        data["symptoms"] = []
+    return data
+
+
 def create_notification(db: Session, title: str, message: str, recipient_id: int | None = None, audience: str = "user"):
     db.add(Notification(title=title, message=message, recipient_id=recipient_id, audience=audience))
+
+
+def password_reset_email_config():
+    host = os.getenv("SMTP_HOST", "").strip()
+    sender = os.getenv("SMTP_FROM", "").strip() or os.getenv("SMTP_USERNAME", "").strip()
+    try:
+        port = int(os.getenv("SMTP_PORT", "587"))
+    except ValueError as exc:
+        raise HTTPException(503, "Password recovery email is not configured correctly.") from exc
+    if not host or not sender or not 1 <= port <= 65535:
+        raise HTTPException(503, "Password recovery email is not configured. Contact the administrator.")
+    return {
+        "host": host,
+        "port": port,
+        "username": os.getenv("SMTP_USERNAME", "").strip(),
+        "password": os.getenv("SMTP_PASSWORD", ""),
+        "sender": sender,
+    }
+
+
+def send_password_reset_email(recipient: str, reset_url: str, config: dict):
+    message = EmailMessage()
+    message["Subject"] = "Reset your GreenTrack password"
+    message["From"] = config["sender"]
+    message["To"] = recipient
+    message.set_content(
+        "A password reset was requested for this email address. If you have a GreenTrack account, "
+        "use the link below within 30 minutes. If you did not request this, you can ignore this message.\n\n"
+        f"{reset_url}\n\n"
+        "This link can only be used once. GreenTrack support will never ask you to share your password."
+    )
+    smtp_class = smtplib.SMTP_SSL if config["port"] == 465 else smtplib.SMTP
+    with smtp_class(config["host"], config["port"], timeout=15) as smtp:
+        if config["port"] != 465:
+            smtp.starttls(context=ssl.create_default_context())
+        if config["username"]:
+            smtp.login(config["username"], config["password"])
+        smtp.send_message(message)
+
+
+def private_digest(value: str) -> str:
+    if len(SECRET_KEY) < 32:
+        raise HTTPException(503, "Password recovery is not available until the API signing secret is configured.")
+    return hmac.new(SECRET_KEY.encode(), value.encode(), hashlib.sha256).hexdigest()
 
 
 def log_admin(db: Session, admin: User, action: str, detail: str = ""):
@@ -135,7 +208,7 @@ def register(payload: RegisterInput, db: Session = Depends(get_db)):
     user_data["email"] = payload.email.lower()
     user = User(**user_data, password_hash=hash_password(payload.password), role="user")
     db.add(user); db.commit(); db.refresh(user)
-    return {"user": public_user(user), "access_token": create_access_token(user.id, user.role), "token_type": "bearer"}
+    return {"user": public_user(user), "access_token": create_access_token(user.id, user.role, user.password_version), "token_type": "bearer"}
 
 
 @app.post("/api/auth/login")
@@ -149,7 +222,7 @@ def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(401, "Incorrect username/email or password")
     log_login(db, user.email, user.role, True, user.id, request.headers.get("user-agent"))
     db.commit()
-    return {"user": public_user(user), "access_token": create_access_token(user.id, user.role), "token_type": "bearer"}
+    return {"user": public_user(user), "access_token": create_access_token(user.id, user.role, user.password_version), "token_type": "bearer"}
 
 
 @app.get("/api/auth/me")
@@ -179,7 +252,96 @@ def admin_login(payload: LoginInput, request: Request, db: Session = Depends(get
     log_login(db, user.email, "admin", True, user.id, request.headers.get("user-agent"))
     log_admin(db, user, "Administrator login")
     db.commit()
-    return {"user": public_user(user), "access_token": create_access_token(user.id, user.role), "token_type": "bearer"}
+    return {"user": public_user(user), "access_token": create_access_token(user.id, user.role, user.password_version), "token_type": "bearer"}
+
+
+@app.post("/api/auth/forgot-password", status_code=202)
+def forgot_password(payload: ForgotPasswordInput, request: Request, db: Session = Depends(get_db)):
+    smtp_config = password_reset_email_config()
+    email = str(payload.email).strip().lower()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    email_digest = private_digest(f"email:{email}")
+    requester_digest = private_digest(f"requester:{request.client.host if request.client else 'unknown'}")
+    cutoff = now - timedelta(hours=1)
+    recent_email_requests = db.query(PasswordResetToken).filter(
+        PasswordResetToken.email_digest == email_digest,
+        PasswordResetToken.created_at >= cutoff,
+    ).count()
+    recent_ip_requests = db.query(PasswordResetToken).filter(
+        PasswordResetToken.requester_digest == requester_digest,
+        PasswordResetToken.created_at >= cutoff,
+    ).count()
+    if recent_email_requests >= 5 or recent_ip_requests >= 30:
+        db.add(PasswordResetToken(email_digest=email_digest, requester_digest=requester_digest, created_at=now))
+        db.commit()
+        return {"message": "If an account matches that email, a reset link has been sent."}
+
+    user = db.query(User).filter(func.lower(User.email) == email).first()
+    reset_token = secrets.token_urlsafe(32)
+    reset_record = PasswordResetToken(
+        user_id=user.id if user else None,
+        email_digest=email_digest,
+        requester_digest=requester_digest,
+        token_digest=private_digest(f"token:{reset_token}") if user else None,
+        expires_at=now + timedelta(minutes=30) if user else None,
+        created_at=now,
+    )
+    if user:
+        db.query(PasswordResetToken).filter(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        ).update({"used_at": now}, synchronize_session=False)
+    db.add(reset_record)
+    db.commit()
+
+    frontend_url = os.getenv("FRONTEND_URL", "https://sharathbs936.github.io/GreenTrack-").strip().rstrip("/")
+    reset_url = f"{frontend_url}/reset-password?token={quote(reset_token, safe='')}"
+    try:
+        send_password_reset_email(email, reset_url, smtp_config)
+    except (OSError, smtplib.SMTPException, ValueError):
+        if user:
+            reset_record.used_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            db.commit()
+        raise HTTPException(503, "Password reset email could not be sent. Please try again later.")
+    return {"message": "If an account matches that email, a reset link has been sent."}
+
+
+@app.post("/api/auth/reset-password")
+def reset_password(payload: ResetPasswordInput, db: Session = Depends(get_db)):
+    token_digest = private_digest(f"token:{payload.token}")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    reset_record = db.query(PasswordResetToken).filter(
+        PasswordResetToken.token_digest == token_digest,
+        PasswordResetToken.used_at.is_(None),
+        PasswordResetToken.expires_at > now,
+    ).first()
+    if not reset_record:
+        raise HTTPException(400, "This password reset link is invalid or has expired. Request a new one.")
+    user = db.query(User).filter(User.id == reset_record.user_id).first()
+    if not user:
+        raise HTTPException(400, "This password reset link is invalid or has expired. Request a new one.")
+    user.password_hash = hash_password(payload.password)
+    user.password_version += 1
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.used_at.is_(None),
+    ).update({"used_at": now}, synchronize_session=False)
+    db.commit()
+    return {"password_reset": True}
+
+
+@app.post("/api/auth/change-password")
+def change_password(payload: ChangePasswordInput, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(400, "Current password is incorrect.")
+    user.password_hash = hash_password(payload.new_password)
+    user.password_version += 1
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.used_at.is_(None),
+    ).update({"used_at": datetime.now(timezone.utc).replace(tzinfo=None)}, synchronize_session=False)
+    db.commit()
+    return {"password_changed": True}
 
 
 @app.get("/api/dashboard")
@@ -385,8 +547,9 @@ def add_observation(payload: ObservationInput, db: Session = Depends(get_db), us
     if payload.project_id and not db.query(Project).filter(Project.id == payload.project_id).first():
         raise HTTPException(404, "Project not found")
     values = payload.model_dump()
+    values["symptoms"] = json.dumps(payload.symptoms)
     values["location_date"] = datetime.combine(payload.observed_on, datetime.min.time())
-    analysis = None
+    analysis = analyze_observed_symptoms(payload.symptoms)
     if payload.image_path:
         filename = Path(payload.image_path).name
         if payload.image_path != f"/uploads/{filename}" or not filename.startswith(f"user-{user.id}-") or Path(filename).suffix.lower() not in {".jpg", ".png", ".webp"}:
@@ -394,13 +557,15 @@ def add_observation(payload: ObservationInput, db: Session = Depends(get_db), us
         image_file = (UPLOAD_DIR / filename).resolve()
         if image_file.parent != UPLOAD_DIR.resolve() or not image_file.is_file():
             raise HTTPException(400, "Uploaded observation image was not found")
-        analysis = analyze_plant_image(image_file)
-        if analysis:
-            values.update({key: analysis.get(key) for key in (
-                "identified_common_name", "identified_scientific_name", "possible_health_condition",
-                "care_recommendation", "analysis_confidence", "analysis_provider",
-            )})
-            values["analysis_status"] = analysis["analysis_status"]
+        provider_analysis = analyze_plant_image(image_file)
+        if provider_analysis:
+            analysis = provider_analysis
+    if analysis:
+        values.update({key: analysis.get(key) for key in (
+            "identified_common_name", "identified_scientific_name", "possible_health_condition",
+            "care_recommendation", "analysis_confidence", "analysis_provider",
+        )})
+        values["analysis_status"] = analysis["analysis_status"]
     observation = PlantObservation(**values, owner_id=user.id)
     db.add(observation); db.flush()
     if payload.latitude is not None or payload.longitude is not None or payload.village or payload.district:
@@ -408,6 +573,7 @@ def add_observation(payload: ObservationInput, db: Session = Depends(get_db), us
                              observation_id=observation.id, latitude=payload.latitude, longitude=payload.longitude,
                              gps_accuracy=payload.gps_accuracy, location_date=datetime.combine(payload.observed_on, datetime.min.time()),
                              village=payload.village or None, district=payload.district or None))
+    image = None
     if payload.image_path:
         filename = Path(payload.image_path).name
         image = PlantImage(owner_id=user.id, land_id=payload.land_id, project_id=payload.project_id,
@@ -416,16 +582,17 @@ def add_observation(payload: ObservationInput, db: Session = Depends(get_db), us
                            health_status=observation.analysis_status,
                            latitude=payload.latitude, longitude=payload.longitude)
         db.add(image); db.flush()
-        if analysis:
-            disease = DiseaseAnalysis(owner_id=user.id, observation_id=observation.id,
-                                      provider=analysis.get("analysis_provider") or "AI service",
-                                      common_name=analysis.get("identified_common_name"),
-                                      scientific_name=analysis.get("identified_scientific_name"),
-                                      possible_disease=analysis.get("possible_disease"),
-                                      health_status=analysis.get("analysis_status") or "Uncertain",
-                                      care_instructions=analysis.get("care_recommendation"),
-                                      confidence=analysis.get("analysis_confidence"))
-            db.add(disease); db.flush()
+    if analysis:
+        disease = DiseaseAnalysis(owner_id=user.id, observation_id=observation.id,
+                                  provider=analysis.get("analysis_provider") or "GreenTrack field checklist",
+                                  common_name=analysis.get("identified_common_name"),
+                                  scientific_name=analysis.get("identified_scientific_name"),
+                                  possible_disease=analysis.get("possible_health_condition"),
+                                  health_status=analysis.get("analysis_status") or "Uncertain",
+                                  care_instructions=analysis.get("care_recommendation"),
+                                  confidence=analysis.get("analysis_confidence"))
+        db.add(disease); db.flush()
+        if image:
             image.analysis_report_id = disease.id
     db.commit(); db.refresh(observation)
     if analysis and analysis.get("notification_message"):
@@ -433,13 +600,13 @@ def add_observation(payload: ObservationInput, db: Session = Depends(get_db), us
         create_notification(db, title, analysis["notification_message"], user.id, "user")
         create_notification(db, title, f"{user.full_name} ({user.village}, {user.district}): {analysis['notification_message']}", None, "admin")
         db.commit()
-    return row_data(observation)
+    return observation_data(observation)
 
 
 @app.get("/api/observations")
 def list_observations(db: Session = Depends(get_db), user: User = Depends(current_user)):
     rows = db.query(PlantObservation).filter(PlantObservation.owner_id == user.id).order_by(PlantObservation.observed_on.desc()).all()
-    return [row_data(row) for row in rows]
+    return [observation_data(row) for row in rows]
 
 
 @app.post("/api/uploads")
@@ -679,15 +846,17 @@ def bootstrap_admin():
         raise RuntimeError("Set both ADMIN_EMAIL and ADMIN_PASSWORD with an administrator password of at least 12 characters")
     db = SessionLocal()
     try:
-        existing = db.query(User).filter(User.email == email).first()
+        existing = db.query(User).filter(func.lower(User.email) == email).first()
         if existing:
             if existing.role == "admin":
                 if os.getenv("ADMIN_PASSWORD_RESET", "").lower() in {"1", "true", "yes"}:
                     existing.password_hash = hash_password(password)
+                    existing.password_version += 1
                     db.commit()
                 return
             existing.role = "admin"
             existing.password_hash = hash_password(password)
+            existing.password_version += 1
             db.commit()
             return
         username = email.split("@")[0][:55] + "_admin"

@@ -17,6 +17,7 @@ class User(Base):
     district = Column(String(100), nullable=False)
     password_hash = Column(String(255), nullable=False)
     role = Column(String(20), default="user", nullable=False)
+    password_version = Column(Integer, default=0, nullable=False)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     lands = relationship("Land", back_populates="owner", cascade="all, delete-orphan")
 
@@ -93,7 +94,8 @@ class PlantObservation(Base):
     observed_on = Column(Date, nullable=False)
     image_path = Column(String(500), nullable=True)
     notes = Column(Text, default="")
-    analysis_status = Column(String(80), default="Analysis unavailable — observation saved for review")
+    analysis_status = Column(String(80), default="Observation saved — no screening requested")
+    symptoms = Column(Text, nullable=False, default="[]")
     identified_common_name = Column(String(180), nullable=True)
     identified_scientific_name = Column(String(180), nullable=True)
     possible_health_condition = Column(String(500), nullable=True)
@@ -261,6 +263,17 @@ class LoginActivity(Base):
     succeeded = Column(Boolean, nullable=False)
     event_type = Column(String(20), default="login", nullable=False)
     device_browser = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False, index=True)
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    email_digest = Column(String(64), nullable=False, index=True)
+    requester_digest = Column(String(64), nullable=False, index=True)
+    token_digest = Column(String(64), nullable=True, unique=True)
+    expires_at = Column(DateTime, nullable=True)
+    used_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False, index=True)
 
 class Expense(Base):

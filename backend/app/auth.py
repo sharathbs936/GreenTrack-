@@ -17,6 +17,8 @@ def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bear
     user = db.query(User).filter(User.id == int(payload["sub"])).first()
     if not user:
         raise unauthorized
+    if payload.get("ver", 0) != user.password_version:
+        raise unauthorized
     return user
 
 def admin_user(user: User = Depends(current_user)) -> User:

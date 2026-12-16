@@ -1,4 +1,5 @@
 import os
+from urllib.parse import parse_qs, urlparse
 os.environ.setdefault("JWT_SECRET", "test-secret-with-more-than-thirty-two-characters")
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test-import.db")
 
@@ -212,3 +213,85 @@ def test_bootstrap_configures_matching_account_as_admin(monkeypatch):
     })
     assert admin_login.status_code == 200
     assert admin_login.json()["user"]["role"] == "admin"
+
+
+def test_password_change_invalidates_old_sessions():
+    auth = register_user()
+    changed = client.post("/api/auth/change-password", headers=headers(auth["access_token"]), json={
+        "current_password": "long-secure-password",
+        "new_password": "another-long-password",
+    })
+    assert changed.status_code == 200
+    assert client.get("/api/auth/me", headers=headers(auth["access_token"])).status_code == 401
+    login = client.post("/api/auth/login", json={
+        "email": "grower@example.com", "password": "another-long-password",
+    })
+    assert login.status_code == 200
+
+
+def test_forgot_password_sends_one_time_link_and_invalidates_sessions(monkeypatch):
+    auth = register_user()
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM", "noreply@example.test")
+    monkeypatch.setenv("FRONTEND_URL", "https://greentrack.example")
+    sent = []
+
+    def fake_send(recipient, reset_url, _config):
+        sent.append((recipient, reset_url))
+
+    monkeypatch.setattr("app.main.send_password_reset_email", fake_send)
+    response = client.post("/api/auth/forgot-password", json={"email": "grower@example.com"})
+    assert response.status_code == 202
+    assert response.json() == {"message": "If an account matches that email, a reset link has been sent."}
+    assert sent[0][0] == "grower@example.com"
+    token = parse_qs(urlparse(sent[0][1]).query)["token"][0]
+    reset = client.post("/api/auth/reset-password", json={
+        "token": token, "password": "brand-new-long-password",
+    })
+    assert reset.status_code == 200
+    assert client.post("/api/auth/reset-password", json={
+        "token": token, "password": "second-new-long-password",
+    }).status_code == 400
+    assert client.get("/api/auth/me", headers=headers(auth["access_token"])).status_code == 401
+    assert client.post("/api/auth/login", json={
+        "email": "grower@example.com", "password": "brand-new-long-password",
+    }).status_code == 200
+
+
+def test_forgot_password_response_does_not_disclose_unknown_email(monkeypatch):
+    register_user()
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM", "noreply@example.test")
+    monkeypatch.setattr("app.main.send_password_reset_email", lambda *_args: None)
+    known = client.post("/api/auth/forgot-password", json={"email": "grower@example.com"})
+    unknown = client.post("/api/auth/forgot-password", json={"email": "missing@example.com"})
+    assert known.status_code == unknown.status_code == 202
+    assert known.json() == unknown.json()
+
+def test_forgot_password_requires_mail_configuration(monkeypatch):
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    monkeypatch.delenv("SMTP_FROM", raising=False)
+    monkeypatch.delenv("SMTP_USERNAME", raising=False)
+    response = client.post("/api/auth/forgot-password", json={"email": "grower@example.com"})
+    assert response.status_code == 503
+    assert "not configured" in response.json()["detail"].lower()
+
+
+def test_offline_tree_analyzer_screens_symptoms_without_image():
+    auth = register_user()
+    response = client.post("/api/observations", headers=headers(auth["access_token"]), json={
+        "plant_name": "Neem",
+        "observed_on": "2026-12-15",
+        "symptoms": ["wilting", "dry_soil"],
+    })
+    assert response.status_code == 201
+    assert response.json()["symptoms"] == ["wilting", "dry_soil"]
+    assert response.json()["analysis_provider"] == "GreenTrack symptom checklist"
+    assert "water stress" in response.json()["possible_health_condition"].lower()
+    assert client.get("/api/notifications", headers=headers(auth["access_token"])).json()[0]["title"] == "Tree health check needs attention"
+    invalid = client.post("/api/observations", headers=headers(auth["access_token"]), json={
+        "plant_name": "Neem",
+        "observed_on": "2026-12-15",
+        "symptoms": ["no_symptoms", "wilting"],
+    })
+    assert invalid.status_code == 422

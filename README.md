@@ -9,7 +9,8 @@ GreenTrack is an afforestation management web app for registering restoration la
 - Argon2 password hashing, JWT bearer authentication, user-owned data and server-side admin role checks.
 - Land registry, heuristic plantation plans, survival monitoring and low-survival notifications, maintenance tasks, observation journal, projects/events, volunteer intake, dashboard and CSV survival export.
 - English/Kannada language toggle (core navigation/dashboard translations). Original user-entered content is preserved.
-- Local image uploads for JPEG/PNG/WebP (5 MB maximum). Optional Plant.id screening can suggest likely species and possible health issues when configured; results are estimates, not diagnoses.
+- Local image uploads for JPEG/PNG/WebP (5 MB maximum). Tree Analyzer includes an offline symptom checklist; optional Plant.id screening can also suggest likely species and visible health issues. All results are estimates, not diagnoses.
+- Password changes for signed-in accounts and single-use, expiring email reset links when SMTP is configured.
 
 This repository began as a README-only project. The delivered scope is a working foundation and core workflow, not every item in the requested enterprise specification. See **Known gaps** below.
 
@@ -41,6 +42,12 @@ The frontend defaults to the same-origin `/api` URL; Vite proxies `/api` and `/u
 | `ADMIN_EMAIL` | Email for first administrator | unset |
 | `ADMIN_PASSWORD` | First administrator password (12+ characters); prefer Codespaces Secrets | unset |
 | `ADMIN_PASSWORD_RESET` | Set to `true` once to replace an existing administrator password, then remove or set to `false` | `false` |
+| `FRONTEND_URL` | Frontend origin/base path used to build password reset links | `http://localhost:5173` |
+| `SMTP_HOST` | SMTP server for password recovery email | unset |
+| `SMTP_PORT` | SMTP server port (`587` with STARTTLS or `465` with implicit TLS) | `587` |
+| `SMTP_USERNAME` | Optional SMTP login name | unset |
+| `SMTP_PASSWORD` | SMTP app password or provider credential | unset |
+| `SMTP_FROM` | Sender address for reset emails (defaults to `SMTP_USERNAME`) | unset |
 | `UPLOAD_DIR` | Local image storage directory | `uploads` |
 | `VITE_API_URL` | Frontend API base URL, including `/api` | `/api` (same-origin proxy) |
 | `VITE_API_PROXY_TARGET` | Internal API service address used by the Vite dev proxy | `http://127.0.0.1:8000` |
@@ -66,11 +73,12 @@ From the repository root:
 
 The GitHub Actions workflow builds the Vite frontend and publishes it to `https://sharathbs936.github.io/GreenTrack-/`. It also configures Vite's repository base path and a Pages fallback so app routes work on refresh. The frontend calls the GreenTrack API at `https://greentrack-api-anqq.onrender.com/api`; GitHub Pages hosts only the frontend, so the Render API and PostgreSQL database must remain available for login and app data. The API health check is `https://greentrack-api-anqq.onrender.com/api/health`.
 
-The Render API can sleep when idle, uploaded photos use temporary local storage, and its free PostgreSQL database expires after 30 days. Upgrade the API and database and configure durable image storage before keeping real user data. Set `ADMIN_EMAIL` and a strong `ADMIN_PASSWORD` in the API service's Render environment if you need the administrator account; never put the password in this repository. Add `PLANT_IDENTIFICATION_API_KEY` there only if you want to enable optional image screening.
+The Render API can sleep when idle, uploaded photos use temporary local storage, and its free PostgreSQL database expires after 30 days. Upgrade the API and database and configure durable image storage before keeping real user data. Set `ADMIN_EMAIL` and a new strong `ADMIN_PASSWORD` in the API service's Render environment; never put credentials in this repository. If an administrator already exists and needs a one-time reset, set `ADMIN_PASSWORD_RESET=true` for a deployment, then immediately return it to `false`. The app creates or updates the matching admin account at API startup. Add `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `SMTP_FROM` to enable forgot-password email; reset links expire after 30 minutes and can only be used once. Set `FRONTEND_URL` to the public Pages URL including `/GreenTrack-`. Add `PLANT_IDENTIFICATION_API_KEY` there only if you want optional image screening.
 
 ## Security and external services
 
 - Public registration always creates a `user`; the admin role is only granted by the one-time bootstrap environment configuration. Admin routes verify role on the backend.
+- Password reset requests use generic responses, email/IP rate limits, one-time stored token digests and 30-minute expiry. A reset/change increments the account password version and invalidates prior sessions.
 - Password hashes are Argon2 and excluded from API output. Ownership is checked for user land, plans, monitoring and maintenance.
 - Login attempts (success and failure) are stored with email, role and timestamp for admin review; passwords and tokens are never recorded. The admin login-history screen is server-role-protected.
 - Uploads are restricted by MIME type and size, stored locally. Configure private cloud object storage before production; current upload storage is not a managed cloud integration.
@@ -79,7 +87,7 @@ The Render API can sleep when idle, uploaded photos use temporary local storage,
 
 ## Known gaps / next steps
 
-- The full brief's advanced admin filtering, PDF reports, complete Kannada coverage, profile editing, password reset/email workflow, notification lifecycle/scheduling, event editing/deletion/registrations screen, cloud image service, migration scripts and production deployment automation are not implemented yet.
+- The full brief's advanced admin filtering, PDF reports, complete Kannada coverage, profile editing, notification lifecycle/scheduling, event editing/deletion/registrations screen, cloud image service, migration scripts and production deployment automation are not implemented yet.
 - Admin reports and records expose useful initial datasets, but not every requested searchable/filterable view or data export.
 - Analytics aggregate submitted survival observations; choose a reporting policy for repeated/cumulative monitoring before using totals for formal reporting.
 - Add rate limiting, email verification, refresh/revocation strategy, secure upload scanning, HTTPS/reverse proxy and production-secret management before public deployment.
