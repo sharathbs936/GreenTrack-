@@ -62,6 +62,12 @@ From the repository root:
 - Frontend production build: `cd frontend && npm run build`
 - API health check: `GET /api/health`
 
+## Deploy from GitHub with Render
+
+The root `render.yaml` defines the frontend, API, and PostgreSQL database. To create the services, sign in at [Render](https://dashboard.render.com/), choose **New → Blueprint**, connect this GitHub repository, and apply the Blueprint. Render will build and deploy both apps; subsequent pushes to the linked branch trigger deployments. The site URL is `https://greentrack-web.onrender.com` and the API health check is `https://greentrack-api.onrender.com/api/health`.
+
+The Blueprint uses free services for a no-cost demo. Render's free API service can sleep when idle, its local filesystem is temporary (uploaded photos are lost on restarts/redeploys), and its free PostgreSQL database expires after 30 days. Upgrade the database and API service and configure durable image storage before keeping real user data. Set `ADMIN_EMAIL` and a strong `ADMIN_PASSWORD` in the API service's Render environment if you need the administrator account; never put the password in this repository. Add `PLANT_IDENTIFICATION_API_KEY` there only if you want to enable optional image screening.
+
 ## Security and external services
 
 - Public registration always creates a `user`; the admin role is only granted by the one-time bootstrap environment configuration. Admin routes verify role on the backend.
